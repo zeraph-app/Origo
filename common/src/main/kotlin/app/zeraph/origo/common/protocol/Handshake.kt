@@ -72,8 +72,9 @@ data class Handshake(
         private const val PACKET_ID = 0x00
         private const val LEGACY_PING = 0xFE
         /** Larger than any real handshake. */
-        private const val MAX_FRAME = 2048
-        private const val MAX_HOST_BYTES = 1024
+        private const val MAX_FRAME = 4096
+        /** 26.4 clients send up to 1024 UTF-16 chars (3 bytes each in UTF-8), plus the edge marker and address. */
+        private const val MAX_HOST_BYTES = 1024 * 3 + 64
 
         /** Reads the first packet without consuming it. */
         fun read(buf: ByteBuf): Read {

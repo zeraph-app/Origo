@@ -102,6 +102,47 @@ class OrigoDecoderTest {
     }
 
     @Test
+    fun `handles handshakes from every client generation`() {
+        val protocols = listOf(4, 5, 47, 110, 340, 404, 754, 763, 766, 767, 774, 777, 0x40000153, 0x40000160)
+        val hosts = listOf(
+            "play.example.com",
+            "zeraph.example.com.",
+            "play.example.com\u0000FML\u0000",
+            "play.example.com\u0000FML2\u0000",
+            "play.example.com\u0000FML3\u0000",
+            "play.example.com\u0000FORGE",
+            "zeraph.example.com?_o=example.com:25565",
+        )
+        val player = InetSocketAddress("203.0.113.9", 51234)
+        for (protocol in protocols) for (host in hosts) for (state in 1..3) {
+            val marked = "$host${Handshake.MARKER}203.0.113.9/51234"
+            val (edge, viaEdge) = connect()
+            edge.writeInbound(Handshake(protocol, marked, 25565, state, 0).withHost(marked, UnpooledByteBufAllocator.DEFAULT))
+            val received = receivedHandshake(viaEdge)
+            assertEquals(Handshake(protocol, host, 25565, state, received.frameLength), received, "$protocol $host $state")
+            assertEquals(if (state == 1) EDGE else player, viaEdge.address, "$protocol $host $state")
+
+            val plain = Handshake(protocol, host, 25565, state, 0).withHost(host, UnpooledByteBufAllocator.DEFAULT)
+            val expected = bytes(plain)
+            val (stranger, direct) = connect(remote = InetSocketAddress("192.0.2.50", 1))
+            stranger.writeInbound(plain)
+            assertContentEquals(expected, direct.received.toByteArray(), "$protocol $host $state")
+            assertTrue(stranger.isOpen)
+        }
+    }
+
+    @Test
+    fun `accepts a long edge login with handshake properties`() {
+        val (channel, connection) = connect()
+        val host = "zeraph.example.com?_o=example.com:25565&pad=" + "€".repeat(980)
+        channel.writeInbound(handshake("$host${Handshake.MARKER}2001:db8::7/40000"))
+
+        assertTrue(channel.isOpen)
+        assertEquals(InetSocketAddress("2001:db8::7", 40000), connection.address)
+        assertEquals(host, receivedHandshake(connection).host)
+    }
+
+    @Test
     fun `strips a marker that does not come from an edge and keeps the real address`() {
         val stranger = InetSocketAddress("192.0.2.50", 40000)
         val (channel, connection) = connect(remote = stranger)
@@ -231,14 +272,14 @@ class OrigoDecoderTest {
     @Test
     fun `closes an edge connection whose handshake cannot be parsed`() {
         val (edge, received) = connect()
-        edge.writeInbound(handshake("a".repeat(1100) + "${Handshake.MARKER}203.0.113.9/1"))
+        edge.writeInbound(handshake("a".repeat(3200) + "${Handshake.MARKER}203.0.113.9/1"))
         assertFalse(edge.isOpen)
         assertEquals(0, received.received.size())
 
         val (stranger, direct) = connect(remote = InetSocketAddress("192.0.2.50", 1))
-        stranger.writeInbound(handshake("a".repeat(1100)))
+        stranger.writeInbound(handshake("a".repeat(3200)))
         assertTrue(stranger.isOpen)
-        assertTrue(direct.received.size() > 1100)
+        assertTrue(direct.received.size() > 3200)
     }
 
     @Test

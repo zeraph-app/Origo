@@ -43,6 +43,20 @@ class HandshakeTest {
     }
 
     @Test
+    fun `keeps handshake properties when splitting off the forwarded address`() {
+        val forwarded = Handshake(778, "zeraph.example.com?_o=example.com:25565${Handshake.MARKER}203.0.113.9/42", 25565, 2, 0).forwarded()!!
+        assertEquals("zeraph.example.com?_o=example.com:25565", forwarded.host)
+        assertEquals(InetSocketAddress("203.0.113.9", 42), forwarded.address)
+    }
+
+    @Test
+    fun `reads the longest host a client can send with the edge marker appended`() {
+        val host = "€".repeat(1024) + Handshake.MARKER + "2001:db8:ffff:ffff:ffff:ffff:255.255.255.255/65535"
+        val built = Handshake(778, host, 25565, 2, 0).withHost(host, UnpooledByteBufAllocator.DEFAULT)
+        assertEquals(host, assertIs<Handshake.Read.Parsed>(Handshake.read(built)).handshake.host)
+    }
+
+    @Test
     fun `rejects what is not a handshake`() {
         assertIs<Handshake.Read.NotHandshake>(Handshake.read(Unpooled.wrappedBuffer(byteArrayOf(0xFE.toByte()))))
         assertIs<Handshake.Read.NotHandshake>(Handshake.read(Unpooled.wrappedBuffer(byteArrayOf(3, 0x05, 0, 0))))

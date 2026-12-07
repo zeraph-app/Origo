@@ -120,7 +120,7 @@ class OrigoDecoder(
     companion object {
         const val NAME = "origo-decoder"
         private const val HANDSHAKE_TIMEOUT_SECONDS = 30L
-        private const val MAX_BUFFERED = 4096
+        private const val MAX_BUFFERED = 8192
         private const val LEGACY_PING = 0xFE
         private val LOGIN_STATES = setOf(2, 3)
         private val WARN_EVERY_MS = TimeUnit.HOURS.toMillis(1)
