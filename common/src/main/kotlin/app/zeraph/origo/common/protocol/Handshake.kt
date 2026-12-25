@@ -88,7 +88,8 @@ data class Handshake(
             if (reader.readableBytes() < length) return Read.Incomplete
 
             val packet = reader.readSlice(length)
-            if (packet.readVarInt(5) != PACKET_ID) return Read.NotHandshake
+            // Every client sends the packet ID as a single byte.
+            if (packet.readByte().toInt() != PACKET_ID) return Read.NotHandshake
             val protocol = packet.readVarInt(5) ?: return Read.NotHandshake
             val hostBytes = packet.readVarInt(3)?.takeIf { it in 0..MAX_HOST_BYTES } ?: return Read.NotHandshake
             if (packet.readableBytes() < hostBytes + 2) return Read.NotHandshake

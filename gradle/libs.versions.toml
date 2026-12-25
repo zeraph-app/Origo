@@ -2,7 +2,6 @@
 kotlin = "2.4.21"
 shadow = "9.6.1"
 netty = "4.1.140.Final"
-snakeyaml = "2.7"
 slf4j = "2.0.17"
 spigot = "1.21.11-R0.2-SNAPSHOT"
 paper = "1.21.11-R0.1-SNAPSHOT"
@@ -16,7 +15,6 @@ mixin = "0.17.5+mixin.0.8.7"
 [libraries]
 kotlin-gradle-plugin = { module = "org.jetbrains.kotlin:kotlin-gradle-plugin", version.ref = "kotlin" }
 netty-codec = { module = "io.netty:netty-codec", version.ref = "netty" }
-snakeyaml = { module = "org.yaml:snakeyaml", version.ref = "snakeyaml" }
 slf4j-api = { module = "org.slf4j:slf4j-api", version.ref = "slf4j" }
 spigot-api = { module = "org.spigotmc:spigot-api", version.ref = "spigot" }
 paper-api = { module = "io.papermc.paper:paper-api", version.ref = "paper" }

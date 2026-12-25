@@ -19,14 +19,16 @@ import app.zeraph.origo.common.Settings
 import org.bukkit.plugin.java.JavaPlugin
 
 class OrigoPaper : JavaPlugin() {
+    private var settings: Settings? = null
 
     override fun onEnable() {
-        val settings = Settings.load(dataFolder.toPath())
+        val settings = Settings.load(dataFolder.toPath()).also { this.settings = it }
         PaperInjector.register(settings)
         settings.report(logger::info, logger::warning)
     }
 
     override fun onDisable() {
         PaperInjector.unregister()
+        settings?.edges?.stop()
     }
 }

@@ -1,0 +1,6 @@
+# Refuse connections that don't come through a Zeraph edge.
+edge-only: false
+
+# Only let players in who join with one of these hostnames, for example [play.example.com, example.com].
+# Leave it empty to accept any hostname.
+allowed-hosts: []

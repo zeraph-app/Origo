@@ -17,7 +17,7 @@ package app.zeraph.origo.common.protocol
 
 import io.netty.buffer.ByteBuf
 
-/** Detects a PROXY protocol header (HAProxy protocol is on in Zeraph). */
+/** Detects a PROXY protocol header (sent when it is turned on for the backend in Zeraph). */
 object ProxyProtocol {
     private val V2_SIGNATURE = byteArrayOf(0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A)
     private val V1_SIGNATURE = "PROXY ".toByteArray(Charsets.US_ASCII)

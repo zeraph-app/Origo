@@ -15,6 +15,9 @@
 
 package app.zeraph.origo.common
 
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
+
 /** Forwards messages to the platform logger. */
 object Log {
     @Volatile
@@ -31,4 +34,20 @@ object Log {
     fun info(message: String) = infoSink(message)
 
     fun warn(message: String) = warnSink(message)
+}
+
+/** A warning that is logged at most once an hour. */
+class HourlyWarning {
+    private val last = AtomicLong(0)
+
+    fun log(message: String) {
+        val now = System.currentTimeMillis()
+        val previous = last.get()
+        if (previous != 0L && now - previous < EVERY_MS) return
+        if (last.compareAndSet(previous, now)) Log.warn(message)
+    }
+
+    private companion object {
+        val EVERY_MS = TimeUnit.HOURS.toMillis(1)
+    }
 }

@@ -20,14 +20,16 @@ import org.bukkit.plugin.java.JavaPlugin
 
 class OrigoSpigot : JavaPlugin() {
     private var injector: SpigotInjector? = null
+    private var settings: Settings? = null
 
     override fun onEnable() {
-        val settings = Settings.load(dataFolder.toPath())
+        val settings = Settings.load(dataFolder.toPath()).also { this.settings = it }
         injector = SpigotInjector(settings).also(SpigotInjector::inject)
         settings.report(logger::info, logger::warning)
     }
 
     override fun onDisable() {
         injector?.eject()
+        settings?.edges?.stop()
     }
 }

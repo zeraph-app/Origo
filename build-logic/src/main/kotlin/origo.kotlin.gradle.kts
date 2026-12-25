@@ -27,4 +27,11 @@ tasks.processResources {
     filesMatching(listOf("plugin.yml", "paper-plugin.yml", "bungee.yml", "velocity-plugin.json", "fabric.mod.json", "META-INF/neoforge.mods.toml")) {
         expand("version" to version)
     }
+
+    // Releases of the same version are told apart by their build number.
+    val build = providers.gradleProperty("buildNumber").map { " (build $it)" }.getOrElse("")
+    inputs.property("build", build)
+    filesMatching("origo-version.txt") {
+        expand("version" to version + build)
+    }
 }

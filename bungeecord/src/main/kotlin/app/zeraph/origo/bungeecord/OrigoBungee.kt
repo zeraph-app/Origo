@@ -21,16 +21,20 @@ import net.md_5.bungee.api.plugin.Plugin
 import net.md_5.bungee.protocol.channel.BungeeChannelInitializer
 
 class OrigoBungee : Plugin() {
+    private var settings: Settings? = null
 
     override fun onEnable() {
-        val settings = Settings.load(dataFolder.toPath())
+        val settings = Settings.load(dataFolder.toPath()).also { this.settings = it }
         val unsafe = proxy.unsafe()
         val original = unsafe.frontendChannelInitializer
 
         unsafe.frontendChannelInitializer = BungeeChannelInitializer.create { channel ->
             Origo.install(channel, settings, connectionHandler = null, deferredInit = original.channelAcceptor::accept)
-            true
         }
         settings.report(logger::info, logger::warning)
+    }
+
+    override fun onDisable() {
+        settings?.edges?.stop()
     }
 }

@@ -15,7 +15,7 @@
 
 package app.zeraph.origo.common.pipeline
 
-import app.zeraph.origo.common.Log
+import app.zeraph.origo.common.HourlyWarning
 import app.zeraph.origo.common.Settings
 import app.zeraph.origo.common.protocol.Handshake
 import app.zeraph.origo.common.protocol.ProxyProtocol
@@ -25,7 +25,6 @@ import io.netty.channel.ChannelHandlerContext
 import io.netty.handler.codec.ByteToMessageDecoder
 import java.net.InetSocketAddress
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicLong
 
 /** Restores the player address an edge appended to the handshake; only trusted from Zeraph edges. */
 class OrigoDecoder(
@@ -46,8 +45,9 @@ class OrigoDecoder(
         when (ProxyProtocol.detect(input)) {
             ProxyProtocol.Detection.INCOMPLETE -> return
             ProxyProtocol.Detection.HEADER -> {
-                if (refuses(ctx.fromEdge())) return reject(ctx, input)
-                warnProxyProtocol()
+                val fromEdge = ctx.fromEdge()
+                if (fromEdge) proxyWarning.log(PROXY_WARNING)
+                if (refusesUnnamed(fromEdge)) return reject(ctx, input)
                 return complete(ctx, input)
             }
             ProxyProtocol.Detection.NONE -> Unit
@@ -65,11 +65,17 @@ class OrigoDecoder(
         if (refuses(fromEdge)) return reject(ctx, input)
 
         val forwarded = handshake.forwarded()
-        val edgeLogin = fromEdge && handshake.nextState in LOGIN_STATES
+        val login = handshake.nextState in LOGIN_STATES
+        val edgeLogin = fromEdge && login
+
+        if (!settings.allowedHosts.accepts(forwarded?.host ?: handshake.host)) {
+            if (login) hostWarning.log("Refused a login to a hostname that is not in allowed-hosts")
+            return reject(ctx, input)
+        }
 
         // An edge login without a player address would show up as the edge's IP, so it is closed.
         if (edgeLogin && forwarded?.address == null) {
-            warnOnce(lastUnmarkedWarning, "Refused a login from a Zeraph edge that carried no player address")
+            unmarkedWarning.log("Refused a login from a Zeraph edge that carried no player address")
             return reject(ctx, input)
         }
         if (forwarded == null) return complete(ctx, input)
@@ -77,6 +83,8 @@ class OrigoDecoder(
         // Always strip the marker; trust it only on edge logins, the only handshakes edges mark.
         if (edgeLogin) {
             forwarded.address?.let { AddressRewriter.rewrite(ctx.channel(), connectionHandler, it) }
+        } else if (login) {
+            strangerWarning.log("Ignored a player address sent by ${ctx.channel().remoteAddress()}, which is not in the Zeraph edge list")
         }
         input.skipBytes(handshake.frameLength)
         out.add(handshake.withHost(forwarded.host, ctx.alloc()))
@@ -87,7 +95,7 @@ class OrigoDecoder(
     private fun unparsed(ctx: ChannelHandlerContext, input: ByteBuf) {
         val fromEdge = ctx.fromEdge()
         val legacyPing = input.getUnsignedByte(input.readerIndex()).toInt() == LEGACY_PING
-        if (refuses(fromEdge) || (fromEdge && !legacyPing)) return reject(ctx, input)
+        if (refusesUnnamed(fromEdge) || (fromEdge && !legacyPing)) return reject(ctx, input)
         complete(ctx, input)
     }
 
@@ -95,9 +103,12 @@ class OrigoDecoder(
     private fun refuses(fromEdge: Boolean): Boolean {
         if (!settings.edgeOnly || fromEdge) return false
         if (settings.edges.size > 0) return true
-        warnOnce(lastEmptyListWarning, "edge-only is on but the Zeraph edge list has not downloaded yet, so connections are let in")
+        emptyListWarning.log("edge-only is on but the Zeraph edge list has not downloaded yet, so connections are let in")
         return false
     }
+
+    /** For connections that open without a hostname Origo can read, which allowed-hosts can't check. */
+    private fun refusesUnnamed(fromEdge: Boolean) = refuses(fromEdge) || !settings.allowedHosts.isEmpty
 
     private fun complete(ctx: ChannelHandlerContext, input: ByteBuf) {
         deferredInit?.let { init ->
@@ -123,26 +134,16 @@ class OrigoDecoder(
         private const val MAX_BUFFERED = 8192
         private const val LEGACY_PING = 0xFE
         private val LOGIN_STATES = setOf(2, 3)
-        private val WARN_EVERY_MS = TimeUnit.HOURS.toMillis(1)
-        private val lastProxyWarning = AtomicLong(0)
-        private val lastEmptyListWarning = AtomicLong(0)
-        private val lastUnmarkedWarning = AtomicLong(0)
+        private val proxyWarning = HourlyWarning()
+        private val emptyListWarning = HourlyWarning()
+        private val unmarkedWarning = HourlyWarning()
+        private val strangerWarning = HourlyWarning()
+        private val hostWarning = HourlyWarning()
 
-        /** Logs at most once an hour per kind of warning. */
-        private fun warnOnce(last: AtomicLong, message: String, now: Long = System.currentTimeMillis()) {
-            val previous = last.get()
-            if (previous != 0L && now - previous < WARN_EVERY_MS) return
-            if (last.compareAndSet(previous, now)) Log.warn(message)
-        }
-
-        internal fun warnProxyProtocol() {
-            warnOnce(
-                lastProxyWarning,
-                "This server's backend has HAProxy protocol turned on in Zeraph, so Origo is no longer needed. " +
-                    "Either turn on your server's own PROXY protocol setting (Paper proxies.proxy-protocol, " +
-                    "Velocity haproxy-protocol, BungeeCord proxy_protocol) and remove Origo, or turn HAProxy " +
-                    "protocol off for this backend in the Zeraph panel and keep Origo.",
-            )
-        }
+        private const val PROXY_WARNING =
+            "This server's backend has PROXY protocol turned on in Zeraph, so Origo cannot do its job. Turn it off for " +
+                "this backend in the Zeraph panel. Or, if a firewall lets only Zeraph reach this port, turn on your server's " +
+                "own PROXY protocol setting (Paper proxies.proxy-protocol, Velocity haproxy-protocol, BungeeCord " +
+                "proxy_protocol) and remove Origo."
     }
 }

@@ -15,6 +15,7 @@
 
 package app.zeraph.origo.common.pipeline
 
+import app.zeraph.origo.common.AllowedHosts
 import app.zeraph.origo.common.Log
 import app.zeraph.origo.common.Settings
 import app.zeraph.origo.common.address.Cidr
@@ -59,8 +60,8 @@ class OrigoDecoderTest {
         override fun remoteAddress0(): SocketAddress = remote
     }
 
-    private fun settings(edgeOnly: Boolean = false, edges: String = "198.51.100.0/24") =
-        Settings(edgeOnly, ZeraphEdges().apply { replace(listOf(Cidr.parse(edges))) })
+    private fun settings(edgeOnly: Boolean = false, edges: String = "198.51.100.0/24", hosts: List<String> = emptyList()) =
+        Settings(edgeOnly, ZeraphEdges().apply { replace(listOf(Cidr.parse(edges))) }, AllowedHosts(hosts))
 
     private fun connect(remote: SocketAddress = EDGE, settings: Settings = settings()): Pair<RemoteChannel, Connection> {
         val connection = Connection()
@@ -250,14 +251,26 @@ class OrigoDecoderTest {
     fun `steps aside for a PROXY protocol header and says so`() {
         val warnings = mutableListOf<String>()
         Log.install({}, { warnings += it })
-        val (channel, connection) = connect()
         val header = "PROXY TCP4 203.0.113.9 198.51.100.20 5555 25565\r\n".toByteArray(Charsets.US_ASCII)
+
+        val (stranger, direct) = connect(remote = InetSocketAddress("192.0.2.50", 1))
+        stranger.writeInbound(Unpooled.wrappedBuffer(header.copyOf()))
+        assertContentEquals(header, direct.received.toByteArray())
+        assertTrue(warnings.isEmpty())
+
+        val (channel, connection) = connect()
         channel.writeInbound(Unpooled.wrappedBuffer(header))
 
         assertContentEquals(header, connection.received.toByteArray())
         assertEquals(EDGE, connection.address)
         assertNull(channel.pipeline().get(OrigoDecoder.NAME))
-        assertTrue(warnings.single().contains("HAProxy protocol turned on"))
+        assertTrue(warnings.single().contains("PROXY protocol turned on"))
+
+        // The header hides the hostname, so allowed-hosts can't be checked.
+        val (unnamed, unread) = connect(settings = settings(hosts = listOf("play.example.com")))
+        unnamed.writeInbound(Unpooled.wrappedBuffer(header.copyOf()))
+        assertFalse(unnamed.isOpen)
+        assertEquals(0, unread.received.size())
     }
 
     @Test
@@ -267,6 +280,37 @@ class OrigoDecoderTest {
 
         assertFalse(channel.isOpen)
         assertEquals(0, connection.received.size())
+    }
+
+    @Test
+    fun `allowed-hosts refuses other hostnames, even from an edge`() {
+        val only = settings(hosts = listOf("play.example.com"))
+        val stranger = InetSocketAddress("192.0.2.50", 1)
+        val marker = "${Handshake.MARKER}203.0.113.9/51234"
+
+        val (channel, connection) = connect(settings = only)
+        channel.writeInbound(handshake("play.example.com$marker"))
+        assertTrue(channel.isOpen)
+        assertEquals(InetSocketAddress("203.0.113.9", 51234), connection.address)
+
+        val refused = listOf(
+            EDGE to handshake("other.example.org$marker"),
+            EDGE to handshake("play.example.com?_o=other.example.org:25565$marker"),
+            EDGE to handshake("other.example.org", nextState = 1),
+            EDGE to Unpooled.wrappedBuffer(byteArrayOf(0xFE.toByte(), 0x01)),
+            stranger to handshake("192.0.2.1"),
+            stranger to handshake("a".repeat(3200)),
+        )
+        refused.forEachIndexed { index, (remote, bytes) ->
+            val (other, received) = connect(remote, only)
+            other.writeInbound(bytes)
+            assertFalse(other.isOpen, "case $index")
+            assertEquals(0, received.received.size(), "case $index")
+        }
+
+        val (direct, _) = connect(stranger, only)
+        direct.writeInbound(handshake("play.example.com"))
+        assertTrue(direct.isOpen)
     }
 
     @Test

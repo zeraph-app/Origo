@@ -4,7 +4,6 @@ plugins {
 
 dependencies {
     compileOnlyApi(libs.netty.codec)
-    compileOnly(libs.snakeyaml)
 
     testImplementation(kotlin("test"))
     testImplementation(libs.netty.codec)

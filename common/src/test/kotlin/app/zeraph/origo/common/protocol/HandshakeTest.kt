@@ -57,6 +57,16 @@ class HandshakeTest {
     }
 
     @Test
+    fun `rejects a packet ID that is not a single byte`() {
+        val handshake = Handshake(767, "a.example.com", 25565, 2, 0).withHost("a.example.com", UnpooledByteBufAllocator.DEFAULT)
+        val bytes = ByteArray(handshake.readableBytes()).also(handshake::readBytes)
+        assertIs<Handshake.Read.Parsed>(Handshake.read(Unpooled.wrappedBuffer(bytes)))
+
+        val padded = byteArrayOf((bytes[0] + 1).toByte(), 0x80.toByte(), 0) + bytes.drop(2)
+        assertIs<Handshake.Read.NotHandshake>(Handshake.read(Unpooled.wrappedBuffer(padded)))
+    }
+
+    @Test
     fun `rejects what is not a handshake`() {
         assertIs<Handshake.Read.NotHandshake>(Handshake.read(Unpooled.wrappedBuffer(byteArrayOf(0xFE.toByte()))))
         assertIs<Handshake.Read.NotHandshake>(Handshake.read(Unpooled.wrappedBuffer(byteArrayOf(3, 0x05, 0, 0))))
